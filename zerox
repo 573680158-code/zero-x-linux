@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# zerox — ZERO-X 破甲 Linux 入口（可被软链到 ~/.local/bin/zerox）
+set -euo pipefail
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+exec python3 "$(dirname "$SELF")/zerox.py" "$@"

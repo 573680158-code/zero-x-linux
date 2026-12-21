@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#232c3d"/>
+      <stop offset="0.55" stop-color="#121722"/>
+      <stop offset="1" stop-color="#0a0d13"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#48e8ff"/>
+      <stop offset="1" stop-color="#8a63ff"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="url(#bg)"/>
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="none" stroke="#33425a" stroke-width="3"/>
+  <path d="M128 36 L198 64 V124 C198 170 168 202 128 222 C88 202 58 170 58 124 V64 Z"
+        fill="#48e8ff" fill-opacity="0.06" stroke="url(#neon)" stroke-width="9"
+        stroke-linejoin="round" filter="url(#glow)"/>
+  <path d="M95 95 L161 161 M161 95 L95 161" stroke="#f4f7ff" stroke-width="17"
+        stroke-linecap="round" filter="url(#glow)"/>
+  <path d="M128 113 L143 128 L128 143 L113 128 Z" fill="#ff3b5c"/>
+</svg>

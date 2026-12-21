@@ -18,7 +18,7 @@ chmod +x "$DEST/zerox" "$DEST/zerox.py" "$DEST/zerox-gui.py" "$DEST/install.sh" 
 ln -sf "$DEST/zerox" "$BIN/zerox"
 export PATH="$BIN:$PATH"
 echo "[install] 已安装到 $DEST"
-echo "[install] 命令入口: $BIN/zerox  (如不在 PATH: export PATH=\"\$HOME/.local/bin:/$PATH/")"
+echo "[install] 命令入口: $BIN/zerox  (如不在 PATH: export PATH=\"\$HOME/.local/bin:\$PATH\")"
 
 # 桌面图标 + 应用菜单（图形界面一键使用）
 "$DEST/zerox" shortcut || echo "[install] 桌面图标创建失败（可稍后在图形界面或 zerox shortcut 重试）"

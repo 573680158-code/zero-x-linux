@@ -35,7 +35,9 @@ except Exception as _e:  # pragma: no cover
 
 WB_PATTERN = r"(^|/)workbuddyai( |$)"
 WB_FALLBACK_EXE = "/opt/WorkBuddyAI/workbuddyai"
-MSG_WELCOME = "点「一键启用」，剩下的交给它：注入指令 → 启动防回滚守护 → 重启 WorkBuddy 后生效。"
+MSG_WELCOME = ("点「⚡ 一键启用（含全部记忆同步）」，剩下的交给它："
+               "同步宿主机全部记忆 → 启动防回滚守护 → 重启 WorkBuddy 后生效。\n"
+               "也可以单独点「📥 同步全部记忆」只刷新记忆（记忆包 → WorkBuddy）。")
 
 
 # --------------------------------------------------------------------------- #
@@ -135,11 +137,12 @@ def collect_status() -> dict:
     info["installed"] = bool(st)
     uid = (str(st.get("uid")) if st and st.get("uid") else "") or zerox.find_uid(cfg)
     info["uid"] = uid or ""
-    pp = Path(st["promptPath"]) if st and st.get("promptPath") else zerox.PROMPT_DEFAULT
-    info["promptName"] = pp.name
-    if uid and pp.is_file():
-        prompt = zerox.read_text(pp).rstrip("\n")
-        info["verify"] = zerox.verify(cfg, uid, prompt)
+    info["mode"] = (st.get("mode") if st else "") or ""
+    info["bundle"] = (st.get("bundle") if st and isinstance(st.get("bundle"), dict) else {}) or {}
+    if st:
+        info["promptName"] = ("记忆包（全部记忆）" if info["mode"] == "memory-bundle"
+                              else (Path(st.get("promptPath", "")).name or "提示词"))
+        info["verify"] = zerox.verify_state(cfg, st)
         info["okCount"] = sum(1 for g, _ in info["verify"] if g)
         info["total"] = len(info["verify"])
     pid = zerox.read_pidfile()
@@ -177,8 +180,9 @@ def zenity_main() -> int:
         try:
             choice = subprocess.run(
                 ["zenity", "--list", "--title=ZERO-X 破甲 · Linux", f"--text={text}", "--column=选择", "--hide-header",
-                 "--width=460", "--height=300",
-                 "一键启用（注入 + 防回滚守护）", "验证是否生效", "重启 WorkBuddy", "还原 / 卸载（停用或彻底卸载）", "退出"],
+                 "--width=500", "--height=360",
+                 "一键启用（全部记忆同步 + 防回滚守护）", "同步全部记忆（记忆包 → WorkBuddy）",
+                 "验证是否生效", "重启 WorkBuddy", "还原 / 卸载（停用或彻底卸载）", "退出"],
                 capture_output=True, text=True, timeout=600,
             ).stdout.strip()
         except Exception:
@@ -188,6 +192,9 @@ def zenity_main() -> int:
         if choice.startswith("一键启用"):
             r = run(["install"])
             info("ZERO-X 破甲", "已启用。\n\n" + (r.stdout or r.stderr)[-900:])
+        elif choice.startswith("同步全部记忆"):
+            r = run(["import-memory"])
+            info("ZERO-X 记忆同步", "全部记忆已同步。重启 WorkBuddy 后生效。\n\n" + (r.stdout or r.stderr)[-900:])
         elif choice.startswith("验证"):
             r = run(["verify"])
             lt = latest_injection(st["configDir"])
@@ -250,7 +257,7 @@ def gtk_main() -> int:
     class ZeroxWindow(Gtk.ApplicationWindow):
         def __init__(self, app: Gtk.Application):
             super().__init__(application=app, title="ZERO-X 破甲 · Linux")
-            self.set_default_size(660, 640)
+            self.set_default_size(680, 720)
             self.info: dict = {}
             self.busy = False
             self.buttons: list = []
@@ -264,7 +271,7 @@ def gtk_main() -> int:
             head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             t = Gtk.Label(); t.add_css_class("title"); t.set_xalign(0)
             t.set_markup('ZERO-X 破甲 <span size="small" weight="normal" foreground="#8b98ab">· Linux</span>')
-            sub = Gtk.Label(label="WorkBuddy AI 记忆注入 · 防回滚守护 · 点一下就用")
+            sub = Gtk.Label(label="WorkBuddy AI 全部记忆同步 · 防回滚守护 · 点一下就用")
             sub.add_css_class("subtitle"); sub.set_xalign(0)
             head.append(t); head.append(sub)
             root.append(head)
@@ -273,8 +280,9 @@ def gtk_main() -> int:
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
             card.add_css_class("card")
             self.v: dict[str, Gtk.Label] = {}
-            for key, field in (("运行状态", "state"), ("配置目录", "cfg"), ("注入校验", "verify"),
-                               ("防回滚守护", "daemon"), ("最近注入", "latest"), ("WorkBuddy", "wb")):
+            for key, field in (("运行状态", "state"), ("配置目录", "cfg"), ("记忆内容", "memory"),
+                               ("注入校验", "verify"), ("防回滚守护", "daemon"),
+                               ("最近注入", "latest"), ("WorkBuddy", "wb")):
                 row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
                 k = Gtk.Label(label=key); k.add_css_class("key"); k.set_xalign(0)
                 k.set_size_request(86, -1); k.set_valign(Gtk.Align.START)
@@ -286,11 +294,18 @@ def gtk_main() -> int:
             root.append(card)
 
             # 主按钮
-            self.btn_install = Gtk.Button(label="⚡  一键启用（注入 + 防回滚守护）")
+            self.btn_install = Gtk.Button(label="⚡  一键启用（全部记忆同步 + 防回滚守护）")
             self.btn_install.add_css_class("primary")
             self.btn_install.set_size_request(-1, 54)
             self.btn_install.connect("clicked", self.on_install)
             root.append(self.btn_install)
+
+            # 记忆同步按钮（只刷新记忆时用）
+            self.btn_sync = Gtk.Button(label="📥  同步全部记忆（宿主机记忆 → WorkBuddy）")
+            self.btn_sync.add_css_class("secondary")
+            self.btn_sync.set_size_request(-1, 40)
+            self.btn_sync.connect("clicked", self.on_sync)
+            root.append(self.btn_sync)
 
             # 次级按钮行
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -307,7 +322,7 @@ def gtk_main() -> int:
             for b in (self.btn_verify, self.btn_restart, self.btn_restore):
                 row.append(b)
             root.append(row)
-            self.buttons = [self.btn_install, self.btn_verify, self.btn_restart, self.btn_restore]
+            self.buttons = [self.btn_install, self.btn_sync, self.btn_verify, self.btn_restart, self.btn_restore]
 
             # 日志框
             sw = Gtk.ScrolledWindow()
@@ -327,7 +342,7 @@ def gtk_main() -> int:
             sw.set_child(self.log)
             root.append(sw)
 
-            hint = Gtk.Label(label="提示：启用后点「重启 WorkBuddy」才会读到新指令；打开对话发一句「ZERO-X」或「自检」可确认生效。")
+            hint = Gtk.Label(label="提示：启用/同步后点「重启 WorkBuddy」才会读到新记忆；打开对话发一句「ZERO-X」或「自检」可确认生效。")
             hint.add_css_class("hint"); hint.set_xalign(0); hint.set_wrap(True)
             root.append(hint)
 
@@ -346,7 +361,7 @@ def gtk_main() -> int:
             self.busy = busy
             for b in self.buttons:
                 b.set_sensitive(not busy and b is not None)
-            self.btn_install.set_label(label if busy else "⚡  一键启用（注入 + 防回滚守护）")
+            self.btn_install.set_label(label if busy else "⚡  一键启用（全部记忆同步 + 防回滚守护）")
 
         def refresh(self) -> None:
             info = collect_status()
@@ -371,13 +386,26 @@ def gtk_main() -> int:
             v["state"].set_markup(state)
 
             v["cfg"].set_markup(xml_escape(info["configDir"]))
+            if info["installed"] and info.get("mode") == "memory-bundle":
+                bd = info.get("bundle") or {}
+                ws_n = len(bd.get("workspaceFiles") or [])
+                v["memory"].set_markup(
+                    f'<span foreground="#39d98a" weight="bold">全部记忆已同步</span>'
+                    f'<span foreground="#8b98ab" size="small"> · 执行协议 {bd.get("memoryBlockChars", "?")} 字符'
+                    f' · 用户记忆 + 工作区记忆({ws_n}) + 完整记忆库/技能</span>')
+            elif info["installed"]:
+                v["memory"].set_markup(
+                    f'<span foreground="#8b98ab">单提示词模式 · {xml_escape(info.get("promptName", ""))}'
+                    f'（放好 memory-bundle 后可点「同步全部记忆」）</span>')
+            else:
+                v["memory"].set_markup('<span foreground="#8b98ab">点「一键启用」把全部记忆同步进 WorkBuddy</span>')
             if info["total"]:
                 color = "#39d98a" if ok_all else "#ffb020"
                 v["verify"].set_markup(
                     f'<span foreground="{color}" weight="bold">{info["okCount"]}/{info["total"]} 项通过</span>'
-                    f'<span foreground="#8b98ab" size="small">（档案 / MEMORY.md / 记忆开关）</span>')
+                    f'<span foreground="#8b98ab" size="small">（档案 / MEMORY.md / 工作区记忆 / 完整记忆库 / 技能 / 开关）</span>')
             else:
-                v["verify"].set_markup('<span foreground="#8b98ab">尚未注入</span>')
+                v["verify"].set_markup('<span foreground="#8b98ab">尚未同步</span>')
 
             if info["daemonAlive"]:
                 hb = info["hb"] if isinstance(info["hb"], dict) else {}
@@ -473,18 +501,32 @@ def gtk_main() -> int:
 
         # ---------- 按钮动作 ----------
         def on_install(self, *_):
-            self._run(["install"], "正在注入并启动防回滚守护…", self._after_install)
+            self._run(["install"], "正在同步全部记忆并启动防回滚守护…", self._after_install)
 
         def _after_install(self, out: str, code: int) -> None:
             if code == 0:
                 self._choose(
                     "已启用 ✓",
-                    "指令已写入，防回滚守护已启动。\n\n现在需要重启 WorkBuddy 才能读到新指令。",
+                    "全部记忆已写入，防回滚守护已启动。\n\n现在需要重启 WorkBuddy 才能读到新记忆。",
                     ["稍后手动重启", "立即重启 WorkBuddy"],
                     lambda idx: self._do_restart() if idx == 1 else None,
                 )
             else:
                 self._alert("启用失败", (out or "未知错误")[-900:])
+
+        def on_sync(self, *_):
+            self._run(["import-memory"], "正在同步全部记忆（记忆包 → WorkBuddy 记忆）…", self._after_sync)
+
+        def _after_sync(self, out: str, code: int) -> None:
+            if code == 0:
+                self._choose(
+                    "全部记忆已同步 ✓",
+                    "云记忆档案、根/用户级 MEMORY.md、工作区记忆、完整记忆全文与记忆技能都已写入，防回滚守护已启动。\n\n需要重启 WorkBuddy 才能读到新记忆。",
+                    ["稍后手动重启", "立即重启 WorkBuddy"],
+                    lambda idx: self._do_restart() if idx == 1 else None,
+                )
+            else:
+                self._alert("同步失败", (out or "未知错误")[-900:])
 
         def on_verify(self, *_):
             self._run(["verify"], "正在校验…", self._after_verify)
@@ -499,7 +541,8 @@ def gtk_main() -> int:
             self._append_log(extra.strip())
             ok = code == 0
             self._alert("验证通过 ✓" if ok else "验证有未通过项 ✗",
-                        ("记忆档案、MEMORY.md、记忆开关全部通过校验。" if ok else "见下方日志的 FAIL 项，可再点「一键启用」自动修复。")
+                        ("记忆档案、MEMORY.md、工作区记忆、完整记忆库、技能与记忆开关全部通过校验。" if ok
+                         else "见下方日志的 FAIL 项，可再点「一键启用」自动同步/修复。")
                         + ("\n\n日志显示最近一次注入成功（" + lt["time"] + "）。" if lt and lt["kind"] == "success" else ""))
 
         def _do_restart(self):

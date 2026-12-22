@@ -4,3 +4,5 @@ dist/
 *.tar.gz
 *.sha256
 .DS_Store
+# 私人记忆包：只随本机/虚机安装包附带，不提交到公开仓库
+memory-bundle/
